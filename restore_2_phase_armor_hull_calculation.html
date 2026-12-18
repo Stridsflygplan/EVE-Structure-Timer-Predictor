@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EVE Structure Timer Predictor</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400;500;600;700&family=Cinzel:wght@500;600;700&family=Iceberg&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['var(--eve-font-ui)', 'Inter', 'sans-serif'],
+                        display: ['var(--eve-font-display)', 'Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        photon: {
+                            bg: 'var(--eve-bg-space)',
+                            panel: 'var(--eve-surface)',
+                            card: 'var(--eve-surface-alt)',
+                            border: 'var(--eve-border-subtle)',
+                            borderBright: 'var(--eve-border-active)',
+                            cyan: 'var(--eve-accent)',
+                            teal: 'var(--eve-accent-secondary)',
+                            amber: '#f5a623',
+                            danger: '#ff4d4d',
+                            text: 'var(--eve-text-primary)',
+                            muted: 'var(--eve-text-secondary)',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            /* Default Photon UI base — dark mode with WCAG AA+ contrast */
+            color-scheme: dark;
+            --eve-bg-space: #0b0d11;
+            --eve-surface: #151921;
+            --eve-surface-alt: #101319;
+            --eve-input-bg: #12151a;
+            --eve-surface-alpha: 0.96;
+            --eve-window-blur: 10px;
+
+            /* Default accent & hairlines */
+            --eve-accent: #4c82a3;
+            --eve-accent-secondary: #9aa4b2;
+            --eve-accent-text: #f8fafc;
+            --eve-accent-soft: color-mix(in srgb, var(--eve-accent) 22%, transparent);
+            --eve-border-subtle: rgba(255, 255, 255, 0.18);
+            --eve-border-active: #7dd3fc;
+
+            /* Text hierarchy (WCAG AA/AAA on dark) */
+            --eve-text-primary: #f0f4f8;
+            --eve-text-secondary: #b4c2cf;
+            --eve-text-muted: #8d9eb0;
+
+            /* Typography */
+            --eve-font-display: "Iceberg", system-ui, sans-serif;
+            --eve-font-ui: "Afacad Flux", "Inter", system-ui, -apple-system, sans-serif;
+            --eve-display-tracking: 0.06em;
+
+            /* Geometry */
+            --eve-radius: 3px;
+            --eve-cut-size: 10px;
+            --eve-pad: 14px;
+
+            /* Mode toggle icons (note: corrected xmlns to www.w3.org/2000/svg for browser rendering) */
+            --icon-moon-outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z'/%3E%3C/svg%3E");
+            --icon-sun-outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41'/%3E%3C/svg%3E");
+        }
+
+        /* CSS mask helper so SVG outline icons inherit currentColor across Dark/Light & faction themes */
+        .eve-icon-mask {
+            display: inline-block;
+            width: 1rem;
+            height: 1rem;
+            background-color: currentColor;
+            -webkit-mask-size: contain;
+            mask-size: contain;
+            -webkit-mask-repeat: no-repeat;
+            mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            mask-position: center;
+        }
+        .eve-icon-moon {
+            -webkit-mask-image: var(--icon-moon-outline);
+            mask-image: var(--icon-moon-outline);
+        }
+        .eve-icon-sun {
+            -webkit-mask-image: var(--icon-sun-outline);
+            mask-image: var(--icon-sun-outline);
+        }
+
+        [data-eve-mode="dark"] {
+            color-scheme: dark;
+        }
+
+        /* Exact empire palettes and fonts (tuned for crisp dark contrast) */
+        [data-eve-empire="amarr"] {
+            --eve-surface: #1b1813;
+            --eve-surface-alt: #14120c;
+            --eve-input-bg: #12100b;
+            --eve-accent: #c9a97c;
+            --eve-accent-secondary: #b8843b;
+            --eve-accent-text: #11100b;
+            --eve-border-active: #e2c799;
+            --eve-font-display: "Cinzel", Georgia, serif;
+            --eve-display-tracking: 0.08em;
+        }
+
+        [data-eve-empire="caldari"] {
+            --eve-surface: #16191f;
+            --eve-surface-alt: #101318;
+            --eve-input-bg: #12151a;
+            --eve-accent: #74a9cc;
+            --eve-accent-secondary: #b4c2d1;
+            --eve-accent-text: #0b0d11;
+            --eve-border-active: #9bc4e0;
+            --eve-font-display: "Iceberg", system-ui, sans-serif;
+            --eve-display-tracking: 0.06em;
+        }
+
+        [data-eve-empire="gallente"] {
+            --eve-surface: #121817;
+            --eve-surface-alt: #0d1211;
+            --eve-input-bg: #101615;
+            --eve-accent: #82b5a8;
+            --eve-accent-secondary: #b5ccb0;
+            --eve-accent-text: #0b100f;
+            --eve-border-active: #a7d1c6;
+            --eve-font-display: "Afacad Flux", system-ui, sans-serif;
+            --eve-display-tracking: 0.05em;
+        }
+
+        [data-eve-empire="minmatar"] {
+            --eve-surface: #1a1414;
+            --eve-surface-alt: #140f0f;
+            --eve-input-bg: #120e0e;
+            --eve-accent: #c97373;
+            --eve-accent-secondary: #d98e8e;
+            --eve-accent-text: #120b0b;
+            --eve-border-active: #e6a8a8;
+            --eve-font-display: "Space Mono", monospace;
+            --eve-display-tracking: 0.04em;
+        }
+
+        /* Switch any empire container to its secondary swatch pair */
+        [data-eve-variant="secondary"] {
+            --eve-surface: var(--eve-surface-alt);
+            --eve-accent: var(--eve-accent-secondary);
+        }
+
+        /* Light mode base overrides (WCAG AA/AAA on light) */
+        [data-eve-mode="light"] {
+            color-scheme: light;
+            --eve-bg-space: #f3f4f6;
+            --eve-surface: #ffffff;
+            --eve-surface-alt: #e5e7eb;
+            --eve-input-bg: #ffffff;
+            --eve-border-subtle: rgba(17, 24, 39, 0.2);
+            --eve-border-active: var(--eve-accent);
+            --eve-text-primary: #111827;
+            --eve-text-secondary: #374151;
+            --eve-text-muted: #4b5563;
+            --eve-accent-text: #ffffff;
+        }
+
+        /* Light mode per-empire palettes */
+        [data-eve-mode="light"][data-eve-empire="caldari"] {
+            --eve-bg-space: #eef2f6;
+            --eve-surface: #ffffff;
+            --eve-surface-alt: #e2e8f0;
+            --eve-input-bg: #ffffff;
+            --eve-accent: #1e4b66;
+            --eve-accent-secondary: #3b4b5c;
+            --eve-accent-text: #ffffff;
+        }
+
+        [data-eve-mode="light"][data-eve-empire="amarr"] {
+            --eve-bg-space: #f5f1e8;
+            --eve-surface: #fffdf8;
+            --eve-surface-alt: #ece3d2;
+            --eve-input-bg: #fffdf8;
+            --eve-accent: #7a5418;
+            --eve-accent-secondary: #5c3f12;
+            --eve-accent-text: #ffffff;
+        }
+
+        [data-eve-mode="light"][data-eve-empire="gallente"] {
+            --eve-bg-space: #edf3f1;
+            --eve-surface: #ffffff;
+            --eve-surface-alt: #dce8e4;
+            --eve-input-bg: #ffffff;
+            --eve-accent: #2f4f47;
+            --eve-accent-secondary: #3d5742;
+            --eve-accent-text: #ffffff;
+        }
+
+        [data-eve-mode="light"][data-eve-empire="minmatar"] {
+            --eve-bg-space: #f4eded;
+            --eve-surface: #fffafa;
+            --eve-surface-alt: #e8dada;
+            --eve-input-bg: #fffafa;
+            --eve-accent: #6e2f32;
+            --eve-accent-secondary: #522326;
+            --eve-accent-text: #ffffff;
+        }
+
+        [data-eve-mode="light"][data-eve-variant="secondary"] {
+            --eve-surface: var(--eve-surface-alt);
+            --eve-accent: var(--eve-accent-secondary);
+        }
+
+        /* Explicit accessible native form controls — fixes white-on-white dropdowns */
+        select,
+        select option,
+        select optgroup,
+        input[type="text"],
+        input[type="number"],
+        input[type="datetime-local"],
+        textarea {
+            background-color: var(--eve-input-bg);
+            color: var(--eve-text-primary);
+            border-color: var(--eve-border-subtle);
+            font-size: 0.95rem;
+            line-height: 1.45;
+        }
+
+        select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.65rem center;
+            background-size: 14px 14px;
+            padding-right: 2.1rem !important;
+            cursor: pointer;
+        }
+
+        [data-eve-mode="light"] select {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23374151' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+        }
+
+        /* Clear keyboard focus rings (WCAG 2.1 AA) */
+        a:focus-visible,
+        button:focus-visible,
+        select:focus-visible,
+        input:focus-visible {
+            outline: 2px solid var(--eve-border-active);
+            outline-offset: 2px;
+        }
+
+        /* Campaign card modeled on the Fanfest layout with high opacity for legibility */
+        .eve-theater-card {
+            position: relative;
+            padding: var(--eve-pad);
+            background:
+                linear-gradient(
+                    135deg,
+                    color-mix(in srgb, var(--eve-surface) 97%, transparent) 0%,
+                    color-mix(in srgb, var(--eve-surface) 92%, var(--eve-accent) 8%) 100%
+                );
+            backdrop-filter: blur(var(--eve-window-blur));
+            border: 1px solid var(--eve-border-subtle);
+            border-top: 2px solid var(--eve-accent);
+            border-radius: var(--eve-radius);
+            color: var(--eve-text-primary);
+            font-family: var(--eve-font-ui);
+        }
+
+        .eve-theater-card__title {
+            margin: 0 0 8px;
+            font-family: var(--eve-font-display);
+            font-size: clamp(1.1rem, 2vw, 1.4rem);
+            font-weight: 600;
+            letter-spacing: var(--eve-display-tracking);
+            line-height: 1.25;
+            text-transform: uppercase;
+            color: var(--eve-text-primary);
+        }
+
+        .eve-theater-card__stats {
+            display: flex;
+            gap: 20px;
+            margin-top: 14px;
+            font-variant-numeric: tabular-nums;
+            font-size: 1.05rem;
+        }
+
+        /* Chamfered tag pill with guaranteed high-contrast text */
+        .eve-identity-tag {
+            display: inline-block;
+            padding: 5px 14px;
+            background: color-mix(in srgb, var(--eve-accent) 32%, var(--eve-surface));
+            border: 1px solid color-mix(in srgb, var(--eve-accent) 60%, transparent);
+            color: var(--eve-text-primary);
+            font-family: var(--eve-font-display);
+            font-size: 0.75rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            clip-path: polygon(
+                0 0,
+                calc(100% - var(--eve-cut-size)) 0,
+                100% var(--eve-cut-size),
+                100% 100%,
+                0 100%
+            );
+        }
+
+        .eve-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+        .eve-controls label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-family: "JetBrains Mono", monospace;
+            color: var(--eve-text-secondary);
+            background: var(--eve-input-bg);
+            border: 1px solid var(--eve-border-subtle);
+            border-radius: var(--eve-radius);
+            padding: 4px 8px;
+        }
+        .eve-controls select {
+            background-color: var(--eve-input-bg);
+            color: var(--eve-text-primary);
+            font-size: 12px;
+            border: none;
+            padding: 2px 1.6rem 2px 4px !important;
+            outline: none;
+            cursor: pointer;
+        }
+
+        /* Custom Photon UI styling & subtle grid background */
+        body {
+            background-color: var(--eve-bg-space);
+            background-image: 
+                radial-gradient(circle at 15% 15%, color-mix(in srgb, var(--eve-accent) 12%, transparent) 0%, transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(245, 166, 35, 0.04) 0%, transparent 45%),
+                linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+            color: var(--eve-text-primary);
+            font-family: var(--eve-font-ui);
+            line-height: 1.55;
+            font-size: 19px;
+        }
+        html {
+            font-size: 20px;
+        }
+        /* Raise the floor on the smallest utility text classes for crisp readability */
+        .text-\[10px\] {
+            font-size: 0.75rem !important;
+            line-height: 1.35 !important;
+        }
+        .text-\[11px\] {
+            font-size: 0.8rem !important;
+            line-height: 1.4 !important;
+        }
+        .text-xs {
+            font-size: 0.85rem !important;
+            line-height: 1.45 !important;
+        }
+        .text-sm {
+            font-size: 0.95rem !important;
+            line-height: 1.5 !important;
+        }
+        .font-mono {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Exact empire palettes and fonts from the Fanfest slides */
+        [data-eve-empire="amarr"] {
+            --eve-surface: #191714;
+            --eve-accent: #bba183;
+            --eve-surface-alt: #12110a;
+            --eve-accent-secondary: #9a6928;
+            --eve-font-display: "Cinzel", Georgia, serif;
+            --eve-display-tracking: 0.08em;
+        }
+
+        [data-eve-empire="caldari"] {
+            --eve-surface: #191919;
+            --eve-accent: #74a9cc;
+            --eve-surface-alt: #0f1114;
+            --eve-accent-secondary: #b4c2d1;
+            --eve-font-display: "Iceberg", system-ui, sans-serif;
+            --eve-display-tracking: 0.06em;
+        }
+
+        [data-eve-empire="gallente"] {
+            --eve-surface: #0f1414;
+            --eve-accent: #82b5a8;
+            --eve-surface-alt: #0a0f0f;
+            --eve-accent-secondary: #b5ccb0;
+            --eve-font-display: "Afacad Flux", system-ui, sans-serif;
+            --eve-display-tracking: 0.05em;
+        }
+
+        [data-eve-empire="minmatar"] {
+            --eve-surface: #161414;
+            --eve-accent: #c97373;
+            --eve-surface-alt: #140d0f;
+            --eve-accent-secondary: #d98e8e;
+            --eve-font-display: "Space Mono", monospace;
+            --eve-display-tracking: 0.04em;
+        }
+
+        /* Switch any empire container to its secondary swatch pair */
+        [data-eve-variant="secondary"] {
+            --eve-surface: var(--eve-surface-alt);
+            --eve-accent: var(--eve-accent-secondary);
+        }
+
+        /* Light mode base overrides */
+        [data-eve-mode="light"] {
+            --eve-bg-space: #eef2f6;
+            --eve-surface: #ffffff;
+            --eve-surface-alt: #e4eaf0;
+            --eve-border-subtle: rgba(15, 23, 42, 0.16);
+            --eve-border-active: color-mix(in srgb, var(--eve-accent) 75%, black);
+            --eve-text-primary: #0f172a;
+            --eve-text-secondary: #334155;
+            --eve-text-muted: #64748b;
+        }
+
+        /* Light mode per-empire palettes */
+        [data-eve-mode="light"][data-eve-empire="caldari"] {
+            --eve-bg-space: #eef2f6;
+            --eve-surface: #ffffff;
+            --eve-surface-alt: #e2e8f0;
+            --eve-accent: #2b4c61;
+            --eve-accent-secondary: #5b6675;
+        }
+
+        [data-eve-mode="light"][data-eve-empire="amarr"] {
+            --eve-bg-space: #f6f2ea;
+            --eve-surface: #fffdf8;
+            --eve-surface-alt: #ece5d8;
+            --eve-accent: #8f6a2b;
+            --eve-accent-secondary: #6e4f1d;
+        }
+
+        [data-eve-mode="light"][data-eve-empire="gallente"] {
+            --eve-bg-space: #eef3f1;
+            --eve-surface: #fcfffe;
+            --eve-surface-alt: #dfe9e5;
+            --eve-accent: #3f5952;
+            --eve-accent-secondary: #5d7362;
+        }
+
+        [data-eve-mode="light"][data-eve-empire="minmatar"] {
+            --eve-bg-space: #f5efee;
+            --eve-surface: #fffbfa;
+            --eve-surface-alt: #eadedb;
+            --eve-accent: #7c3f41;
+            --eve-accent-secondary: #5e2f31;
+        }
+
+        [data-eve-mode="light"][data-eve-variant="secondary"] {
+            --eve-surface: var(--eve-surface-alt);
+            --eve-accent: var(--eve-accent-secondary);
+        }
+
+        /* Campaign card modeled on the Fanfest layout */
+        .eve-theater-card {
+            position: relative;
+            padding: var(--eve-pad);
+            background:
+                linear-gradient(
+                    115deg,
+                    color-mix(in srgb, var(--eve-surface) 92%, transparent) 0%,
+                    color-mix(in srgb, var(--eve-surface) 78%, var(--eve-accent) 22%) 100%
+                );
+            backdrop-filter: blur(var(--eve-window-blur));
+            border: 1px solid var(--eve-border-subtle);
+            border-top: 2px solid var(--eve-accent);
+            border-radius: var(--eve-radius);
+            color: var(--eve-text-primary);
+            font-family: var(--eve-font-ui);
+        }
+
+        .eve-theater-card__title {
+            margin: 0 0 8px;
+            font-family: var(--eve-font-display);
+            font-size: clamp(1.1rem, 2vw, 1.5rem);
+            font-weight: 500;
+            letter-spacing: var(--eve-display-tracking);
+            line-height: 1.15;
+            text-transform: uppercase;
+        }
+
+        .eve-theater-card__stats {
+            display: flex;
+            gap: 20px;
+            margin-top: 14px;
+            font-variant-numeric: tabular-nums;
+            font-size: 1.15rem;
+        }
+
+        /* Chamfered tag pill */
+        .eve-identity-tag {
+            display: inline-block;
+            padding: 6px 14px;
+            background: color-mix(in srgb, var(--eve-accent) 28%, var(--eve-surface));
+            color: var(--eve-text-primary);
+            font-family: var(--eve-font-display);
+            font-size: 0.78rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            clip-path: polygon(
+                0 0,
+                calc(100% - var(--eve-cut-size)) 0,
+                100% var(--eve-cut-size),
+                100% 100%,
+                0 100%
+            );
+        }
+
+        .eve-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+        .eve-controls label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-family: "JetBrains Mono", monospace;
+            color: var(--eve-text-secondary);
+            background: var(--eve-surface-alt);
+            border: 1px solid var(--eve-border-subtle);
+            border-radius: var(--eve-radius);
+            padding: 4px 8px;
+        }
+        .eve-controls select {
+            background: transparent;
+            color: var(--eve-text-primary);
+            font-size: 11px;
+            outline: none;
+            cursor: pointer;
+        }
+
+        /* Custom Photon UI styling & subtle grid background */
+        body {
+            background-color: var(--eve-bg-space);
+            background-image: 
+                radial-gradient(circle at 15% 15%, color-mix(in srgb, var(--eve-accent) 16%, transparent) 0%, transparent 40%),
+                radial-gradient(circle at 85% 85%, rgba(245, 166, 35, 0.05) 0%, transparent 40%),
+                linear-gradient(to right, var(--eve-border-subtle) 1px, transparent 1px),
+                linear-gradient(to bottom, var(--eve-border-subtle) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+            color: var(--eve-text-primary);
+            font-family: var(--eve-font-ui);
+        }
+
+        /* Crisp Photon UI Range Slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: var(--eve-border-subtle);
+            height: 6px;
+            border-radius: var(--eve-radius);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: var(--eve-radius);
+            background: var(--eve-accent);
+            cursor: pointer;
+            border: 2px solid var(--eve-bg-space);
+            box-shadow: 0 0 10px color-mix(in srgb, var(--eve-accent) 65%, transparent);
+            transition: transform 0.1s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+
+        /* Dark native date/time picker icons */
+        input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+            filter: invert(0.8) sepia(1) saturate(3) hue-rotate(160deg);
+            cursor: pointer;
+        }
+
+        /* Subtle glow effects */
+        .glow-cyan {
+            box-shadow: 0 0 18px -4px color-mix(in srgb, var(--eve-accent) 45%, transparent);
+        }
+        .glow-amber {
+            box-shadow: 0 0 18px -4px rgba(245, 166, 35, 0.25);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-photon-cyan/30 selection:text-white">
+
+    <!-- Top Navigation Bar (Photon + Fanfest Empire Style) -->
+    <header class="sticky top-0 z-30 border-b border-photon-border bg-photon-bg/90 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 min-h-12 py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="eve-theater-card__title !m-0 !text-lg sm:!text-xl">EVE Structure Timer Predictor</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Empire Theme Controls + Live EVE Time Clock & Format Toggle -->
+            <div class="ml-auto flex flex-wrap items-center gap-1.5 justify-end">
+                <!-- 4-Way Faction Icon Toggle -->
+                <div class="flex items-center bg-photon-panel border border-photon-border p-0.5 text-xs font-mono" style="border-radius: var(--eve-radius);" role="group" aria-label="Faction theme">
+                    <button type="button" class="faction-btn flex items-center justify-center p-1 font-semibold transition-all border border-transparent" data-faction="caldari" title="Caldari" aria-label="Caldari theme" aria-pressed="false" style="border-radius: var(--eve-radius);">
+                        <img src="https://wiki.eveuniversity.org/images/9/91/Isis_caldari.png" alt="Caldari" class="w-8 h-8 object-contain shrink-0" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                        <svg class="w-7 h-7 shrink-0 hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M12 2L20 10L12 22L4 10L12 2ZM12 6.2L7.8 10.4L12 16.8L16.2 10.4L12 6.2Z"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="faction-btn flex items-center justify-center p-1 font-semibold transition-all border border-transparent" data-faction="amarr" title="Amarr" aria-label="Amarr theme" aria-pressed="false" style="border-radius: var(--eve-radius);">
+                        <img src="https://wiki.eveuniversity.org/images/2/29/Isis_amarr.png" alt="Amarr" class="w-8 h-8 object-contain shrink-0" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                        <svg class="w-7 h-7 shrink-0 hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M12 2L14.2 8.2L20.5 9L15.4 13L17 19.5L12 16L7 19.5L8.6 13L3.5 9L9.8 8.2L12 2Z"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="faction-btn flex items-center justify-center p-1 font-semibold transition-all border border-transparent" data-faction="gallente" title="Gallente" aria-label="Gallente theme" aria-pressed="false" style="border-radius: var(--eve-radius);">
+                        <img src="https://wiki.eveuniversity.org/images/6/60/Isis_gallente.png" alt="Gallente" class="w-8 h-8 object-contain shrink-0" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                        <svg class="w-7 h-7 shrink-0 hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M12 3C7 3 3 7.2 3 12.2C3 16.5 6 20 10 21C8.2 18.8 7.5 16 8.2 13.2C8.9 10.2 11 8.2 14 7.6C16.2 7.2 18.4 7.9 20 9.4C18.8 5.6 15.7 3 12 3ZM14.5 10.5C12.2 11 10.8 13.2 11.4 15.5C11.9 17.6 13.7 19 15.8 19C18.5 19 20.6 16.8 20.9 14.2C19.3 15.4 17 15.7 15.2 14.6C13.8 13.7 13.5 12 14.5 10.5Z"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="faction-btn flex items-center justify-center p-1 font-semibold transition-all border border-transparent" data-faction="minmatar" title="Minmatar" aria-label="Minmatar theme" aria-pressed="false" style="border-radius: var(--eve-radius);">
+                        <img src="https://wiki.eveuniversity.org/images/e/e6/Isis_minmatar.png" alt="Minmatar" class="w-8 h-8 object-contain shrink-0" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                        <svg class="w-7 h-7 shrink-0 hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M3 17L9 7H12.5L6.5 17H3ZM9.5 17L15.5 7H19L13 17H9.5ZM16 17L19 12H22L19 17H16Z"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Palette Style Toggle (Theme 1 / Theme 2) -->
+                <div class="flex items-center bg-photon-panel border border-photon-border p-0.5 text-xs font-mono" style="border-radius: var(--eve-radius);" role="group" aria-label="Palette style">
+                    <button type="button" class="variant-btn px-2 py-1 font-semibold transition-all border border-transparent" data-variant="primary" aria-pressed="false" style="border-radius: var(--eve-radius);">
+                        Theme 1
+                    </button>
+                    <button type="button" class="variant-btn px-2 py-1 font-semibold transition-all border border-transparent" data-variant="secondary" aria-pressed="false" style="border-radius: var(--eve-radius);">
+                        Theme 2
+                    </button>
+                </div>
+
+                <!-- Dark / Light Mode Icon Toggle -->
+                <div class="flex items-center bg-photon-panel border border-photon-border p-0.5 text-xs font-mono" style="border-radius: var(--eve-radius);" role="group" aria-label="Theme mode">
+                    <button type="button" id="mode-dark-btn" class="flex items-center justify-center p-1 font-semibold transition-all bg-photon-cyan/20 text-photon-cyan border border-photon-cyan/40" title="Dark Mode" aria-label="Dark Mode" style="border-radius: var(--eve-radius);">
+                        <span class="eve-icon-mask eve-icon-moon" aria-hidden="true"></span>
+                    </button>
+                    <button type="button" id="mode-light-btn" class="flex items-center justify-center p-1 font-medium transition-all text-photon-muted hover:text-white border border-transparent" title="Light Mode" aria-label="Light Mode" style="border-radius: var(--eve-radius);">
+                        <span class="eve-icon-mask eve-icon-sun" aria-hidden="true"></span>
+                    </button>
+                </div>
+
+                <!-- ISO 24h / US 12h Toggle -->
+                <div class="flex items-center bg-photon-panel border border-photon-border p-0.5 text-xs font-mono" style="border-radius: var(--eve-radius);" role="group" aria-label="Time format">
+                    <button type="button" id="fmt-iso-btn" class="px-2 py-1 font-semibold transition-all bg-photon-cyan/20 text-photon-cyan border border-photon-cyan/40" style="border-radius: var(--eve-radius);">
+                        ISO 24h
+                    </button>
+                    <button type="button" id="fmt-us-btn" class="px-2 py-1 font-medium transition-all text-photon-muted hover:text-white border border-transparent" style="border-radius: var(--eve-radius);">
+                        US 12h
+                    </button>
+                </div>
+
+                <!-- Live EVE Time Clock -->
+                <div class="flex items-center gap-2 bg-photon-panel border border-photon-border px-2.5 py-1" style="border-radius: var(--eve-radius);">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[11px] font-mono uppercase text-photon-muted leading-none">EVE Time (UTC)</div>
+                        <div id="live-eve-clock" class="text-sm font-mono font-semibold text-white tracking-wider">
+                            --:--:--
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+
+            <!-- =========================================
+                 LEFT COLUMN: INPUTS PANEL (5 cols)
+                 ========================================= -->
+            <section class="lg:col-span-5 eve-theater-card shadow-xl space-y-3">
+                <div class="border-b border-photon-border pb-2 flex items-center justify-between gap-2">
+                    <div>
+                        <h1 class="eve-theater-card__title !m-0 !text-base">Structure &amp; Intel Inputs</h1>
+                        <p class="text-xs text-photon-muted mt-0.5">Configure Upwell class, space, power, and scanned hour.</p>
+                    </div>
+                    <button type="button" id="set-now-btn" class="px-2 py-1 text-[11px] font-mono bg-photon-card border border-photon-border text-photon-cyan hover:border-photon-cyan transition-colors" style="border-radius: var(--eve-radius);">
+                        Now (UTC)
+                    </button>
+                </div>
+
+                <!-- Structure Type -->
+                <div>
+                    <label for="structure-type" class="block text-[11px] font-mono uppercase tracking-wider text-photon-muted mb-1">Structure Class</label>
+                    <select id="structure-type" class="w-full bg-photon-card border border-photon-border px-2.5 py-1.5 text-sm text-photon-text outline-none focus:border-photon-cyan" style="border-radius: var(--eve-radius);">
+                        <option value="medium">Medium (Astrahus / Raitaru / Athanor)</option>
+                        <option value="large" selected>Large (Fortizar / Azbel / Tatara)</option>
+                        <option value="xl">Extra-Large (Keepstar / Sotiyo)</option>
+                        <option value="flex">FLEX (Ansiblex / Pharolux / Tenebrex)</option>
+                        <option value="metenox">Metenox Moon Drill</option>
+                    </select>
+                    <p id="structure-hint" class="text-[11px] text-photon-muted mt-1"></p>
+                </div>
+
+                <!-- Security Band -->
+                <div>
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-photon-muted mb-1">Security Band</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <button type="button" class="seg-btn" data-value="wormhole">Wormhole</button>
+                        <button type="button" class="seg-btn" data-value="nullsec">Nullsec</button>
+                        <button type="button" class="seg-btn" data-value="lowsec">Lowsec</button>
+                        <button type="button" class="seg-btn" data-value="highsec">Highsec</button>
+                    </div>
+                </div>
+
+                <!-- Power State -->
+                <div>
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-photon-muted mb-1">Power State</div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button type="button" class="pow-btn" data-value="full">Full Power</button>
+                        <button type="button" class="pow-btn" data-value="low">Low Power</button>
+                        <button type="button" class="pow-btn" data-value="abandoned">Abandoned</button>
+                    </div>
+                </div>
+
+                <!-- War HQ Toggle -->
+                <div id="war-hq-wrapper" class="flex items-center justify-between bg-photon-card border border-photon-border px-2.5 py-2" style="border-radius: var(--eve-radius);">
+                    <div>
+                        <div class="text-xs font-semibold text-photon-text">War HQ Structure</div>
+                        <div class="text-[11px] text-photon-muted">24h override (armor for Medium, hull for Large/XL).</div>
+                    </div>
+                    <input type="checkbox" id="war-hq-toggle" class="w-4 h-4 accent-cyan-400 cursor-pointer">
+                </div>
+
+                <!-- Scanned Defender Hour -->
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <label for="rf-hour-slider" class="text-[11px] font-mono uppercase tracking-wider text-photon-muted">Scanned Defender Hour</label>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="range" id="rf-hour-slider" min="0" max="23" value="18" class="flex-1">
+                        <select id="rf-hour-select" class="bg-photon-card border border-photon-border px-2 py-1 text-xs font-mono text-photon-text outline-none" style="border-radius: var(--eve-radius);"></select>
+                    </div>
+                </div>
+
+                <!-- Planned Attack Time & Custom Calendar Popover -->
+                <div class="relative">
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-photon-muted mb-1">Planned Attack Time (UTC)</div>
+                    <button type="button" id="attack-picker-trigger" class="w-full flex items-center justify-between bg-photon-card border border-photon-border hover:border-photon-cyan px-2.5 py-1.5 text-left transition-colors" style="border-radius: var(--eve-radius);">
+                        <span id="attack-time-display" class="text-xs sm:text-sm font-mono text-photon-text">--</span>
+                        <span class="text-[11px] font-mono text-photon-cyan">Calendar</span>
+                    </button>
+
+                    <div id="calendar-popover" class="hidden absolute left-0 right-0 mt-1.5 z-40 bg-photon-panel border border-photon-borderBright p-3 shadow-2xl space-y-2.5" style="border-radius: var(--eve-radius);">
+                        <div class="flex items-center justify-between">
+                            <button type="button" id="cal-prev-month" class="px-2 py-0.5 text-xs font-mono bg-photon-card border border-photon-border text-photon-text">Prev</button>
+                            <div id="cal-month-label" class="text-xs font-mono font-semibold text-photon-text"></div>
+                            <button type="button" id="cal-next-month" class="px-2 py-0.5 text-xs font-mono bg-photon-card border border-photon-border text-photon-text">Next</button>
+                        </div>
+                        <div id="cal-weekdays" class="grid grid-cols-7 text-center text-[10px] font-mono text-photon-muted"></div>
+                        <div id="cal-days" class="grid grid-cols-7 gap-0.5"></div>
+                        <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-photon-border">
+                            <div class="flex items-center gap-1">
+                                <select id="cal-hour-select" class="bg-photon-card border border-photon-border px-1.5 py-0.5 text-xs font-mono text-photon-text"></select>
+                                <span class="text-xs font-mono text-photon-muted">:</span>
+                                <select id="cal-min-select" class="bg-photon-card border border-photon-border px-1.5 py-0.5 text-xs font-mono text-photon-text"></select>
+                                <select id="cal-ampm-select" class="hidden bg-photon-card border border-photon-border px-1.5 py-0.5 text-xs font-mono text-photon-text">
+                                    <option value="AM">AM</option>
+                                    <option value="PM">PM</option>
+                                </select>
+                            </div>
+                            <button type="button" id="cal-done-btn" class="px-2.5 py-1 text-xs font-mono font-semibold bg-photon-cyan/20 text-photon-cyan border border-photon-cyan/40">Done</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =========================================
+                 RIGHT COLUMN: TIMELINE & DISCORD (7 cols)
+                 ========================================= -->
+            <section class="lg:col-span-7 space-y-3.5">
+
+                <!-- Header / Actions Bar -->
+                <div class="eve-theater-card shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2.5 border-b border-photon-border pb-2.5 mb-3">
+                        <div>
+                            <h2 class="text-xs font-mono uppercase tracking-widest text-photon-cyan font-semibold flex items-center gap-2">
+                                <span class="w-1.5 h-3.5 bg-photon-amber rounded-sm inline-block"></span>
+                                Predicted Reinforcement Timeline
+                            </h2>
+                            <p id="summary-subtitle" class="text-xs text-photon-muted mt-0.5">
+                                Large Structure • Nullsec • Full Power
+                            </p>
+                        </div>
+
+                        <button type="button" id="copy-discord-btn" class="flex items-center gap-1.5 bg-photon-cyan/15 hover:bg-photon-cyan/25 text-photon-cyan border border-photon-cyan/40 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all active:scale-95">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                            <span>Copy Discord Ping</span>
+                        </button>
+                    </div>
+
+                    <!-- Toast / Copy Notification (No alert()) -->
+                    <div id="copy-toast" class="hidden mb-2.5 bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-mono px-3 py-1.5 rounded-lg flex items-center gap-2">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        <span>Copied Discord-ready timestamp summary to clipboard!</span>
+                    </div>
+
+                    <!-- Rollover Warning Banner (Dynamic) -->
+                    <div id="rollover-warning" class="hidden mb-3 bg-photon-amber/10 border border-photon-amber/40 rounded-lg p-2.5 flex items-start gap-2.5">
+                        <svg class="w-5 h-5 text-photon-amber shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                        <div>
+                            <h3 class="text-xs font-semibold text-photon-amber uppercase tracking-wider">24-Hour Rollover Risk Detected</h3>
+                            <p id="rollover-text" class="text-xs text-amber-100/80 mt-0.5 leading-snug">
+                                The defender's chosen hour is very close to the ±3h jitter boundary of the minimum wait period. If the randomized wait ends after the chosen exit candidate, the game may push the timer out by an extra 24 hours.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Abandoned Structure Immediate Destruction Alert -->
+                    <div id="abandoned-alert" class="hidden bg-photon-danger/10 border border-photon-danger/50 rounded-xl p-4 text-center space-y-1.5">
+                        <div class="w-10 h-10 rounded-full bg-photon-danger/20 border border-photon-danger/50 flex items-center justify-center mx-auto text-photon-danger">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
+                                <line x1="12" y1="8" x2="12" y2="12"></line>
+                                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                            </svg>
+                        </div>
+                        <h3 class="text-base font-bold text-photon-danger tracking-wide uppercase">No Reinforcement Timers</h3>
+                        <p class="text-sm text-red-100/80 max-w-md mx-auto leading-snug">
+                            This structure is <span class="font-semibold text-white">Abandoned</span>. It skips all reinforcement cycles and can be destroyed immediately in a single attack. No asset safety applies in Lowsec/Nullsec/Highsec.
+                        </p>
+                    </div>
+
+                    <!-- Visual Timeline Container -->
+                    <div id="timeline-container" class="relative pl-5 sm:pl-6 space-y-3 before:content-[''] before:absolute before:left-[9px] sm:before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-photon-border">
+                        <!-- Dynamically populated timeline phases -->
+                    </div>
+                </div>
+
+            </section>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-photon-border bg-photon-bg/80 py-2.5 mt-auto">
+        <div class="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-[11px] font-mono text-photon-muted">
+            <span>EVE Online Upwell 2.0 Estimator • All times in UTC (EVE Time)</span>
+            <span>Estimates include ±3h random jitter; verify exact timers in-game after reinforcing.</span>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * EVE Online Upwell Structure Reinforcement Timer Predictor
+         * Pure client-side logic following official CCP Upwell 2.0 chart.
+         */
+
+        // State object
+        const state = {
+            timeFormat: 'iso',        // 'iso' (24h YYYY-MM-DD HH:mm) | 'us' (12h MM/DD/YYYY hh:mm AM/PM)
+            structureType: 'large',   // medium, large, xl, flex, metenox
+            security: 'nullsec',      // highsec, lowsec, nullsec, wormhole
+            isWarHQ: false,           // boolean (24h hull timer; armor timer for medium)
+            powerState: 'full',       // full, low, abandoned
+            rfHour: 18,               // 0..23 UTC
+            attackDate: new Date(),   // UTC Date object
+            calViewYear: new Date().getUTCFullYear(),
+            calViewMonth: new Date().getUTCMonth()
+        };
+
+        // DOM references
+        const elFmtIsoBtn = document.getElementById('fmt-iso-btn');
+        const elFmtUsBtn = document.getElementById('fmt-us-btn');
+        const elModeDarkBtn = document.getElementById('mode-dark-btn');
+        const elModeLightBtn = document.getElementById('mode-light-btn');
+        const elClock = document.getElementById('live-eve-clock');
+        const elStructure = document.getElementById('structure-type');
+        const elStructureHint = document.getElementById('structure-hint');
+        const elSecurityBtns = document.querySelectorAll('.seg-btn');
+        const elWarHQWrapper = document.getElementById('war-hq-wrapper');
+        const elWarHQToggle = document.getElementById('war-hq-toggle');
+        const elPowerBtns = document.querySelectorAll('.pow-btn');
+        const elRfSlider = document.getElementById('rf-hour-slider');
+        const elRfSelect = document.getElementById('rf-hour-select');
+        const elPickerTrigger = document.getElementById('attack-picker-trigger');
+        const elAttackDisplay = document.getElementById('attack-time-display');
+        const elCalPopover = document.getElementById('calendar-popover');
+        const elCalPrev = document.getElementById('cal-prev-month');
+        const elCalNext = document.getElementById('cal-next-month');
+        const elCalMonthLabel = document.getElementById('cal-month-label');
+        const elCalWeekdays = document.getElementById('cal-weekdays');
+        const elCalDays = document.getElementById('cal-days');
+        const elCalHour = document.getElementById('cal-hour-select');
+        const elCalMin = document.getElementById('cal-min-select');
+        const elCalAmPm = document.getElementById('cal-ampm-select');
+        const elCalDone = document.getElementById('cal-done-btn');
+        const elSetNowBtn = document.getElementById('set-now-btn');
+        const elTimeline = document.getElementById('timeline-container');
+        const elSummarySubtitle = document.getElementById('summary-subtitle');
+        const elRolloverWarning = document.getElementById('rollover-warning');
+        const elRolloverText = document.getElementById('rollover-text');
+        const elAbandonedAlert = document.getElementById('abandoned-alert');
+        const elCopyBtn = document.getElementById('copy-discord-btn');
+        const elCopyToast = document.getElementById('copy-toast');
+
+        /**
+         * Format a single hour (0-23) according to current format
+         */
+        function formatHourLabel(h) {
+            if (state.timeFormat === 'iso') {
+                return `${String(h).padStart(2, '0')}:00`;
+            } else {
+                const suffix = h >= 12 ? 'PM' : 'AM';
+                const h12 = h % 12 === 0 ? 12 : h % 12;
+                return `${h12}:00 ${suffix}`;
+            }
+        }
+
+        /**
+         * Format a Date object into ISO 24h ("YYYY-MM-DD HH:mm UTC") or US 12h ("MM/DD/YYYY hh:mm AM/PM UTC")
+         */
+        function formatUTC(date, includeSeconds = false) {
+            const y = date.getUTCFullYear();
+            const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+            const d = String(date.getUTCDate()).padStart(2, '0');
+            const hh24 = date.getUTCHours();
+            const mm = String(date.getUTCMinutes()).padStart(2, '0');
+            const ss = String(date.getUTCSeconds()).padStart(2, '0');
+
+            if (state.timeFormat === 'iso') {
+                const timePart = includeSeconds ? `${String(hh24).padStart(2, '0')}:${mm}:${ss}` : `${String(hh24).padStart(2, '0')}:${mm}`;
+                return `${y}-${m}-${d} ${timePart} UTC`;
+            } else {
+                const suffix = hh24 >= 12 ? 'PM' : 'AM';
+                const h12 = String(hh24 % 12 === 0 ? 12 : hh24 % 12).padStart(2, '0');
+                const timePart = includeSeconds ? `${h12}:${mm}:${ss} ${suffix}` : `${h12}:${mm} ${suffix}`;
+                return `${m}/${d}/${y} ${timePart} UTC`;
+            }
+        }
+
+        /**
+         * Format clock time only (header live clock)
+         */
+        function formatClockOnly(date) {
+            const hh24 = date.getUTCHours();
+            const mm = String(date.getUTCMinutes()).padStart(2, '0');
+            const ss = String(date.getUTCSeconds()).padStart(2, '0');
+            if (state.timeFormat === 'iso') {
+                return `${String(hh24).padStart(2, '0')}:${mm}:${ss}`;
+            } else {
+                const suffix = hh24 >= 12 ? 'PM' : 'AM';
+                const h12 = String(hh24 % 12 === 0 ? 12 : hh24 % 12).padStart(2, '0');
+                return `${h12}:${mm}:${ss} ${suffix}`;
+            }
+        }
+
+        /**
+         * Format relative duration between two dates ("in Xd Yh Zm")
+         */
+        function formatDuration(fromDate, toDate) {
+            const diffMs = toDate.getTime() - fromDate.getTime();
+            const totalMinutes = Math.round(diffMs / 60000);
+            const days = Math.floor(totalMinutes / (60 * 24));
+            const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+            const mins = totalMinutes % 60;
+
+            const parts = [];
+            if (days > 0) parts.push(`${days}d`);
+            if (hours > 0 || days > 0) parts.push(`${hours}h`);
+            parts.push(`${mins}m`);
+            return parts.join(' ');
+        }
+
+        /**
+         * Format hours into clean days without trailing 2-decimal zeros (e.g., 2.5d, 1d)
+         */
+        function formatDays(hours) {
+            const days = parseFloat((hours / 24).toFixed(1));
+            return `${days} ${days === 1 ? 'day' : 'days'}`;
+        }
+
+        /**
+         * Calculate the next exit window for the defender's chosen hour after a minimum wait period
+         */
+        function getNextExitWindow(startDate, chosenHour, waitHours, jitterHours) {
+            const minExitMs = startDate.getTime() + waitHours * 3600 * 1000;
+            const minExitDate = new Date(minExitMs);
+
+            const candidate = new Date(Date.UTC(
+                minExitDate.getUTCFullYear(),
+                minExitDate.getUTCMonth(),
+                minExitDate.getUTCDate(),
+                chosenHour, 0, 0, 0
+            ));
+
+            while (candidate.getTime() < minExitMs) {
+                candidate.setUTCDate(candidate.getUTCDate() + 1);
+            }
+
+            const diffFromMinHours = (candidate.getTime() - minExitMs) / (3600 * 1000);
+            const rolloverRisk = diffFromMinHours <= jitterHours || (24 - diffFromMinHours) <= jitterHours;
+
+            const earliest = new Date(candidate.getTime() - jitterHours * 3600 * 1000);
+            const latest = new Date(candidate.getTime() + jitterHours * 3600 * 1000);
+
+            return {
+                nominal: candidate,
+                earliest,
+                latest,
+                jitterHours,
+                rolloverRisk
+            };
+        }
+
+        /**
+         * Official CCP Upwell 2.0 timer rules (from Upwell Structures Vulnerability States chart)
+         */
+        function getOfficialTimers() {
+            const sec = state.security;
+            const type = state.structureType;
+            const warHQ = state.isWarHQ;
+
+            // Medium: 1 phase (Armor timer), ±1.5h jitter
+            // WH 2.5d (60h), Null 3.5d (84h), Low 3.5d (84h), High 4.5d (108h). War HQ = 24h.
+            if (type === 'medium') {
+                const map = { wormhole: 60, nullsec: 84, lowsec: 84, highsec: 108 };
+                const armorHours = warHQ ? 24 : map[sec];
+                return {
+                    armor: { hours: armorHours, jitter: 1.5 },
+                    hull: null
+                };
+            }
+
+            // FLEX & Metenox: No armor, Hull = 30m (0.5h), ±30m (0.5h) jitter
+            if (type === 'flex' || type === 'metenox') {
+                return {
+                    armor: null,
+                    hull: { hours: 0.5, jitter: 0.5 }
+                };
+            }
+
+            // Large / XL: Armor = 24h (±3h), Hull = WH 1.5d (36h), Null/Low 2.5d (60h), High 4.5d (108h) (±3h). War HQ = 24h hull.
+            const hullMap = { wormhole: 36, nullsec: 60, lowsec: 60, highsec: 108 };
+            const hullHours = warHQ ? 24 : hullMap[sec];
+            return {
+                armor: state.powerState === 'full' ? { hours: 24, jitter: 3.0 } : null,
+                hull: { hours: hullHours, jitter: 3.0 }
+            };
+        }
+
+        /**
+         * Populate & sync hour dropdowns (RF hour & Calendar popover) according to ISO 24h / US 12h
+         */
+        function syncHourDropdowns() {
+            // RF Hour dropdown
+            elRfSelect.innerHTML = '';
+            for (let h = 0; h < 24; h++) {
+                const opt = document.createElement('option');
+                opt.value = h;
+                opt.textContent = formatHourLabel(h);
+                if (h === state.rfHour) opt.selected = true;
+                elRfSelect.appendChild(opt);
+            }
+
+            // Calendar popover hour/minute dropdowns
+            elCalHour.innerHTML = '';
+            const curH = state.attackDate.getUTCHours();
+            if (state.timeFormat === 'iso') {
+                elCalAmPm.classList.add('hidden');
+                for (let h = 0; h < 24; h++) {
+                    const opt = document.createElement('option');
+                    opt.value = h;
+                    opt.textContent = String(h).padStart(2, '0');
+                    if (h === curH) opt.selected = true;
+                    elCalHour.appendChild(opt);
+                }
+            } else {
+                elCalAmPm.classList.remove('hidden');
+                const h12 = curH % 12 === 0 ? 12 : curH % 12;
+                elCalAmPm.value = curH >= 12 ? 'PM' : 'AM';
+                for (let h = 1; h <= 12; h++) {
+                    const opt = document.createElement('option');
+                    opt.value = h;
+                    opt.textContent = String(h).padStart(2, '0');
+                    if (h === h12) opt.selected = true;
+                    elCalHour.appendChild(opt);
+                }
+            }
+
+            elCalMin.innerHTML = '';
+            const curM = state.attackDate.getUTCMinutes();
+            for (let m = 0; m < 60; m++) {
+                const opt = document.createElement('option');
+                opt.value = m;
+                opt.textContent = String(m).padStart(2, '0');
+                if (m === curM) opt.selected = true;
+                elCalMin.appendChild(opt);
+            }
+
+            elAttackDisplay.textContent = formatUTC(state.attackDate);
+        }
+
+        /**
+         * Render custom calendar grid (Monday-first in ISO 24h mode, Sunday-first in US 12h mode)
+         */
+        function renderCalendar() {
+            const months = ['January', 'February', 'March', 'April', 'May', 'June',
+                            'July', 'August', 'September', 'October', 'November', 'December'];
+            elCalMonthLabel.textContent = `${months[state.calViewMonth]} ${state.calViewYear}`;
+
+            const isISO = state.timeFormat === 'iso';
+            const weekdays = isISO
+                ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+                : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            elCalWeekdays.innerHTML = weekdays.map(d => `<div>${d}</div>`).join('');
+
+            const firstOfMonth = new Date(Date.UTC(state.calViewYear, state.calViewMonth, 1));
+            const daysInMonth = new Date(Date.UTC(state.calViewYear, state.calViewMonth + 1, 0)).getUTCDate();
+            let startOffset = firstOfMonth.getUTCDay(); // 0=Sun..6=Sat
+            if (isISO) startOffset = (startOffset + 6) % 7; // shift so 0=Mon..6=Sun
+
+            const selY = state.attackDate.getUTCFullYear();
+            const selM = state.attackDate.getUTCMonth();
+            const selD = state.attackDate.getUTCDate();
+
+            let html = '';
+            for (let i = 0; i < startOffset; i++) {
+                html += `<div></div>`;
+            }
+            for (let day = 1; day <= daysInMonth; day++) {
+                const isSelected = (state.calViewYear === selY && state.calViewMonth === selM && day === selD);
+                html += `<button type="button" data-day="${day}" class="cal-day-btn h-8 rounded-lg text-xs font-mono transition-all ${
+                    isSelected
+                        ? 'bg-photon-cyan text-photon-bg font-bold shadow-[0_0_10px_rgba(0,212,255,0.5)]'
+                        : 'text-white hover:bg-photon-card hover:border-photon-cyan/40 border border-transparent'
+                }">${day}</button>`;
+            }
+            elCalDays.innerHTML = html;
+
+            elCalDays.querySelectorAll('.cal-day-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const day = Number(btn.dataset.day);
+                    state.attackDate.setUTCFullYear(state.calViewYear, state.calViewMonth, day);
+                    elAttackDisplay.textContent = formatUTC(state.attackDate);
+                    renderCalendar();
+                    calculateAndRender();
+                });
+            });
+        }
+
+        /**
+         * Update segmented button & format toggle active styles
+         */
+        function updateButtonStyles() {
+            const isLight = document.documentElement.dataset.eveMode === 'light';
+            const activeEmpire = document.documentElement.dataset.eveEmpire || 'caldari';
+            const activeVariant = document.documentElement.dataset.eveVariant === 'secondary' ? 'secondary' : 'primary';
+
+            document.querySelectorAll('.faction-btn').forEach(btn => {
+                const active = btn.dataset.faction === activeEmpire;
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                btn.className = `faction-btn flex items-center justify-center p-1 font-semibold transition-all border ${
+                    active ? 'bg-photon-cyan/20 text-photon-cyan border-photon-cyan/50' : 'text-photon-muted hover:text-photon-text border-transparent'
+                }`;
+            });
+
+            document.querySelectorAll('.variant-btn').forEach(btn => {
+                const active = btn.dataset.variant === activeVariant;
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                btn.className = `variant-btn px-2.5 py-1.5 font-semibold transition-all border ${
+                    active ? 'bg-photon-cyan/20 text-photon-cyan border-photon-cyan/50' : 'text-photon-muted hover:text-photon-text border-transparent'
+                }`;
+            });
+
+            if (elModeDarkBtn && elModeLightBtn) {
+                elModeDarkBtn.setAttribute('aria-pressed', !isLight ? 'true' : 'false');
+                elModeLightBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+                elModeDarkBtn.className = `flex items-center justify-center p-1.5 font-semibold transition-all border ${
+                    !isLight ? 'bg-photon-cyan/20 text-photon-cyan border-photon-cyan/40' : 'text-photon-muted hover:text-photon-text border-transparent'
+                }`;
+                elModeLightBtn.className = `flex items-center justify-center p-1.5 font-semibold transition-all border ${
+                    isLight ? 'bg-photon-cyan/20 text-photon-cyan border-photon-cyan/40' : 'text-photon-muted hover:text-photon-text border-transparent'
+                }`;
+            }
+
+            // ISO / US Toggle
+            const isoActive = state.timeFormat === 'iso';
+            if (elFmtIsoBtn) {
+                elFmtIsoBtn.className = `px-2.5 py-1.5 rounded-md font-semibold transition-all ${
+                    isoActive ? 'bg-photon-cyan/20 text-photon-cyan border border-photon-cyan/40' : 'text-photon-muted hover:text-photon-text border border-transparent'
+                }`;
+            }
+            if (elFmtUsBtn) {
+                elFmtUsBtn.className = `px-2.5 py-1.5 rounded-md font-semibold transition-all ${
+                    !isoActive ? 'bg-photon-cyan/20 text-photon-cyan border border-photon-cyan/40' : 'text-photon-muted hover:text-photon-text border border-transparent'
+                }`;
+            }
+
+            // Security band segmented buttons
+            elSecurityBtns.forEach(btn => {
+                const active = btn.dataset.value === state.security;
+                btn.className = `seg-btn px-2 py-1 text-xs font-mono border transition-all ${
+                    active
+                        ? 'bg-photon-cyan/20 text-photon-cyan border-photon-cyan/60 font-semibold'
+                        : 'bg-photon-card text-photon-muted border-photon-border hover:border-photon-cyan/40 hover:text-photon-text'
+                }`;
+                btn.style.borderRadius = 'var(--eve-radius)';
+            });
+
+            // Power state segmented buttons
+            elPowerBtns.forEach(btn => {
+                const active = btn.dataset.value === state.powerState;
+                const activeClass = btn.dataset.value === 'abandoned'
+                    ? 'bg-photon-danger/20 text-photon-danger border-photon-danger/60 font-semibold'
+                    : btn.dataset.value === 'low'
+                        ? 'bg-photon-amber/20 text-photon-amber border-photon-amber/60 font-semibold'
+                        : 'bg-photon-cyan/20 text-photon-cyan border-photon-cyan/60 font-semibold';
+                btn.className = `pow-btn px-2 py-1 text-xs font-mono border transition-all ${
+                    active
+                        ? activeClass
+                        : 'bg-photon-card text-photon-muted border-photon-border hover:border-photon-cyan/40 hover:text-photon-text'
+                }`;
+                btn.style.borderRadius = 'var(--eve-radius)';
+            });
+        }
+
+        /**
+         * Calculate reinforcement exit windows and render timeline + Discord preview
+         */
+        function calculateAndRender() {
+            const labels = {
+                medium: 'Medium (Astrahus / Raitaru / Athanor)',
+                large: 'Large (Fortizar / Azbel / Tatara)',
+                xl: 'Extra-Large (Keepstar / Sotiyo)',
+                flex: 'FLEX (Ansiblex / Pharolux / Tenebrex)',
+                metenox: 'Metenox Moon Drill'
+            };
+            const secLabels = {
+                wormhole: 'Wormhole',
+                nullsec: 'Nullsec',
+                lowsec: 'Lowsec',
+                highsec: 'Highsec'
+            };
+            const powerLabels = {
+                full: 'Full Power',
+                low: 'Low Power',
+                abandoned: 'Abandoned'
+            };
+            const hints = {
+                medium: '1 reinforcement phase (Shield → Armor/Hull combined). Jitter: ±1.5h.',
+                large: 'Full Power: 2 phases (Shield → Armor → Hull). Low Power: skips Armor. Jitter: ±3h.',
+                xl: 'Full Power: 2 phases (Shield → Armor → Hull). Low Power: skips Armor. Jitter: ±3h.',
+                flex: 'No armor reinforcement. Hull timer: 30 minutes (±30m jitter).',
+                metenox: 'No armor reinforcement. Hull timer: 30 minutes (±30m jitter).'
+            };
+
+            const timers = getOfficialTimers();
+            const activeJitter = timers.hull ? timers.hull.jitter : (timers.armor ? timers.armor.jitter : 3.0);
+
+            if (elStructureHint) {
+                elStructureHint.textContent = hints[state.structureType] || '';
+            }
+            if (elSummarySubtitle) {
+                const hqText = state.isWarHQ && state.structureType !== 'flex' && state.structureType !== 'metenox' ? ' • War HQ' : '';
+                elSummarySubtitle.textContent = `${labels[state.structureType]} • ${secLabels[state.security]} • ${powerLabels[state.powerState]}${hqText}`;
+            }
+            if (elWarHQWrapper) {
+                const supportsWarHQ = state.structureType === 'medium' || state.structureType === 'large' || state.structureType === 'xl';
+                elWarHQWrapper.classList.toggle('opacity-50', !supportsWarHQ);
+                if (elWarHQToggle) elWarHQToggle.disabled = !supportsWarHQ;
+            }
+
+            const fmtJitter = (j) => j === 0.5 ? '±30m' : `±${j}h`;
+
+            // Handle Abandoned state
+            if (state.powerState === 'abandoned') {
+                elAbandonedAlert.classList.remove('hidden');
+                elTimeline.classList.add('hidden');
+                elRolloverWarning.classList.add('hidden');
+                const attackUnix = Math.floor(state.attackDate.getTime() / 1000);
+                state.discordPingText = `⚠️ **ABANDONED STRUCTURE** — No reinforcement timers!\nAttack Time: ${formatUTC(state.attackDate)} (<t:${attackUnix}:F> / <t:${attackUnix}:R>)\nStatus: Immediate destruction possible.`;
+                return;
+            } else {
+                elAbandonedAlert.classList.add('hidden');
+                elTimeline.classList.remove('hidden');
+            }
+
+            const phases = [];
+            let anyRollover = false;
+
+            // Phase 0: Initial Shield Attack
+            phases.push({
+                badge: 'PHASE 01',
+                title: 'Initial Attack (Shield Layer)',
+                color: 'cyan',
+                desc: 'Shields depleted. Structure enters first reinforcement cycle.',
+                singleTime: state.attackDate
+            });
+
+            if (timers.armor && timers.hull) {
+                // Large / XL Full Power: 2 phases
+                const armorWait = timers.armor.hours;
+                const armorWin = getNextExitWindow(state.attackDate, state.rfHour, armorWait, timers.armor.jitter);
+                if (armorWin.rolloverRisk) anyRollover = true;
+
+                phases.push({
+                    badge: 'PHASE 02',
+                    title: 'Armor Reinforcement Exit',
+                    color: 'amber',
+                    desc: `Min wait: ${formatDays(armorWait)} (${armorWait}h) after Shield hit. Jitter: ${fmtJitter(timers.armor.jitter)}.`,
+                    window: armorWin
+                });
+
+                const hullWait = timers.hull.hours;
+                const hullWin = getNextExitWindow(armorWin.nominal, state.rfHour, hullWait, timers.hull.jitter);
+                if (hullWin.rolloverRisk) anyRollover = true;
+
+                phases.push({
+                    badge: 'PHASE 03',
+                    title: 'Final Reinforcement (Hull Exit)',
+                    color: 'danger',
+                    desc: `Min wait: ${formatDays(hullWait)} (${hullWait}h) after Armor exit. Jitter: ${fmtJitter(timers.hull.jitter)}.`,
+                    window: hullWin
+                });
+            } else if (timers.armor) {
+                // Medium: 1 phase (Armor)
+                const armorWait = timers.armor.hours;
+                const armorWin = getNextExitWindow(state.attackDate, state.rfHour, armorWait, timers.armor.jitter);
+                if (armorWin.rolloverRisk) anyRollover = true;
+
+                phases.push({
+                    badge: 'FINAL TIMER',
+                    title: 'Armor Reinforcement Exit (Combined)',
+                    color: 'danger',
+                    desc: `Min wait: ${formatDays(armorWait)} (${armorWait}h) after Shield hit. Jitter: ${fmtJitter(timers.armor.jitter)}.`,
+                    window: armorWin
+                });
+            } else if (timers.hull) {
+                // FLEX / Metenox / Low-Power Large & XL: 1 phase (Hull)
+                const hullWait = timers.hull.hours;
+                const hullWin = getNextExitWindow(state.attackDate, state.rfHour, hullWait, timers.hull.jitter);
+                if (hullWin.rolloverRisk) anyRollover = true;
+
+                const waitText = hullWait < 1 ? `${Math.round(hullWait * 60)} min` : `${formatDays(hullWait)} (${hullWait}h)`;
+                phases.push({
+                    badge: 'FINAL TIMER',
+                    title: 'Final Vulnerability Exit (Hull)',
+                    color: 'danger',
+                    desc: `Min wait: ${waitText} after Shield hit. Jitter: ${fmtJitter(timers.hull.jitter)}.`,
+                    window: hullWin
+                });
+            }
+
+            if (anyRollover) {
+                elRolloverWarning.classList.remove('hidden');
+            } else {
+                elRolloverWarning.classList.add('hidden');
+            }
+
+            // Render timeline HTML
+            elTimeline.innerHTML = phases.map(p => {
+                const dotColor = p.color === 'cyan'
+                    ? 'bg-photon-cyan border-photon-cyan shadow-[0_0_10px_rgba(0,212,255,0.6)]'
+                    : p.color === 'amber'
+                        ? 'bg-photon-amber border-photon-amber shadow-[0_0_10px_rgba(245,166,35,0.6)]'
+                        : 'bg-photon-danger border-photon-danger shadow-[0_0_10px_rgba(255,77,77,0.6)]';
+
+                const badgeColor = p.color === 'cyan'
+                    ? 'text-photon-cyan bg-photon-cyan/10 border-photon-cyan/30'
+                    : p.color === 'amber'
+                        ? 'text-photon-amber bg-photon-amber/10 border-photon-amber/30'
+                        : 'text-photon-danger bg-photon-danger/10 border-photon-danger/30';
+
+                if (p.singleTime) {
+                    return `
+                        <div class="relative">
+                            <span class="absolute -left-[22px] sm:-left-[27px] top-2.5 w-3 h-3 rounded-full border-2 ${dotColor}"></span>
+                            <div class="bg-photon-card border border-photon-border rounded-xl p-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                    <span class="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded border ${badgeColor}">${p.badge}</span>
+                                    <span class="text-xs font-mono text-photon-muted">T + 0h 0m</span>
+                                </div>
+                                <h3 class="text-sm font-semibold text-white">${p.title}</h3>
+                                <p class="text-xs text-photon-muted mt-0.5">${p.desc}</p>
+                                <div class="mt-2 pt-2 border-t border-photon-border flex items-center justify-between">
+                                    <span class="text-[11px] font-mono uppercase text-photon-muted">Attack Time</span>
+                                    <span class="text-sm font-mono font-semibold text-white">${formatUTC(p.singleTime)}</span>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const w = p.window;
+                    const jLabel = fmtJitter(w.jitterHours);
+                    return `
+                        <div class="relative">
+                            <span class="absolute -left-[22px] sm:-left-[27px] top-2.5 w-3 h-3 rounded-full border-2 ${dotColor}"></span>
+                            <div class="bg-photon-card border border-photon-border rounded-xl p-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded border ${badgeColor}">${p.badge}</span>
+                                        ${w.rolloverRisk ? `<span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-photon-amber/15 text-photon-amber border border-photon-amber/40">Rollover Risk</span>` : ''}
+                                    </div>
+                                    <span class="text-xs font-mono text-photon-cyan">in ~${formatDuration(state.attackDate, w.nominal)}</span>
+                                </div>
+                                <h3 class="text-sm font-semibold text-white">${p.title}</h3>
+                                <p class="text-xs text-photon-muted mt-0.5">${p.desc}</p>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2.5">
+                                    <div class="bg-photon-bg/80 border border-photon-border rounded-lg p-2">
+                                        <div class="text-[10px] font-mono uppercase text-photon-muted">Earliest (-${jLabel.slice(1)})</div>
+                                        <div class="text-xs font-mono font-medium text-white mt-0.5">${formatUTC(w.earliest)}</div>
+                                    </div>
+                                    <div class="bg-photon-bg border border-photon-cyan/40 rounded-lg p-2">
+                                        <div class="text-[10px] font-mono uppercase text-photon-cyan">Nominal Hour</div>
+                                        <div class="text-xs font-mono font-bold text-white mt-0.5">${formatUTC(w.nominal)}</div>
+                                    </div>
+                                    <div class="bg-photon-bg/80 border border-photon-border rounded-lg p-2">
+                                        <div class="text-[10px] font-mono uppercase text-photon-muted">Latest (+${jLabel.slice(1)})</div>
+                                        <div class="text-xs font-mono font-medium text-white mt-0.5">${formatUTC(w.latest)}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+            }).join('');
+
+            // Build Discord ping text using active format
+            const lines = [
+                `**UPWELL REINFORCEMENT ESTIMATE** (${state.timeFormat === 'iso' ? 'ISO 24h' : 'US 12h'})`,
+                `Target: ${labels[state.structureType]} | ${secLabels[state.security]} | ${powerLabels[state.powerState]}`,
+                `Chosen Hour: \`${formatHourLabel(state.rfHour)} UTC\` (${fmtJitter(activeJitter)} jitter)`,
+                `---`
+            ];
+            phases.forEach(p => {
+                if (p.singleTime) {
+                    const u = Math.floor(p.singleTime.getTime() / 1000);
+                    lines.push(`**${p.title}:** ${formatUTC(p.singleTime)} | <t:${u}:F> (<t:${u}:R>)`);
+                } else {
+                    const uNom = Math.floor(p.window.nominal.getTime() / 1000);
+                    const uMin = Math.floor(p.window.earliest.getTime() / 1000);
+                    const uMax = Math.floor(p.window.latest.getTime() / 1000);
+                    lines.push(`**${p.title}:** ${formatUTC(p.window.nominal)} | <t:${uNom}:F> (<t:${uNom}:R>)`);
+                    lines.push(`↳ Window: ${formatUTC(p.window.earliest)} – ${formatUTC(p.window.latest)} (<t:${uMin}:t>–<t:${uMax}:t>)`);
+                }
+            });
+            state.discordPingText = lines.join('\n');
+        }
+
+        /**
+         * Live UTC clock updater respecting ISO 24h / US 12h toggle
+         */
+        function startClock() {
+            const tick = () => {
+                elClock.textContent = formatClockOnly(new Date());
+            };
+            tick();
+            setInterval(tick, 1000);
+        }
+
+        /**
+         * Apply hour/minute/ampm selections from calendar popover into state.attackDate
+         */
+        function applyPopoverTime() {
+            let h = Number(elCalHour.value);
+            const m = Number(elCalMin.value);
+            if (state.timeFormat === 'us') {
+                const ampm = elCalAmPm.value;
+                if (ampm === 'AM' && h === 12) h = 0;
+                if (ampm === 'PM' && h !== 12) h += 12;
+            }
+            state.attackDate.setUTCHours(h, m, 0, 0);
+            elAttackDisplay.textContent = formatUTC(state.attackDate);
+            calculateAndRender();
+        }
+
+        /**
+         * Wire up event listeners
+         */
+        function initEvents() {
+            const setFormat = (fmt) => {
+                state.timeFormat = fmt;
+                updateButtonStyles();
+                syncHourDropdowns();
+                renderCalendar();
+                if (elClock) elClock.textContent = formatClockOnly(new Date());
+                calculateAndRender();
+            };
+            if (elFmtIsoBtn) elFmtIsoBtn.addEventListener('click', () => setFormat('iso'));
+            if (elFmtUsBtn) elFmtUsBtn.addEventListener('click', () => setFormat('us'));
+
+            elStructure.addEventListener('change', (e) => {
+                state.structureType = e.target.value;
+                calculateAndRender();
+            });
+
+            elSecurityBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.security = btn.dataset.value;
+                    updateButtonStyles();
+                    calculateAndRender();
+                });
+            });
+
+            elWarHQToggle.addEventListener('change', (e) => {
+                state.isWarHQ = e.target.checked;
+                calculateAndRender();
+            });
+
+            elPowerBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.powerState = btn.dataset.value;
+                    updateButtonStyles();
+                    calculateAndRender();
+                });
+            });
+
+            const syncHour = (val) => {
+                const h = Math.max(0, Math.min(23, Number(val)));
+                state.rfHour = h;
+                elRfSlider.value = h;
+                elRfSelect.value = h;
+                calculateAndRender();
+            };
+            elRfSlider.addEventListener('input', (e) => syncHour(e.target.value));
+            elRfSelect.addEventListener('change', (e) => syncHour(e.target.value));
+
+            // Calendar popover events
+            elPickerTrigger.addEventListener('click', () => {
+                elCalPopover.classList.toggle('hidden');
+                if (!elCalPopover.classList.contains('hidden')) {
+                    state.calViewYear = state.attackDate.getUTCFullYear();
+                    state.calViewMonth = state.attackDate.getUTCMonth();
+                    syncHourDropdowns();
+                    renderCalendar();
+                }
+            });
+            elCalDone.addEventListener('click', () => elCalPopover.classList.add('hidden'));
+            elCalPrev.addEventListener('click', () => {
+                state.calViewMonth -= 1;
+                if (state.calViewMonth < 0) {
+                    state.calViewMonth = 11;
+                    state.calViewYear -= 1;
+                }
+                renderCalendar();
+            });
+            elCalNext.addEventListener('click', () => {
+                state.calViewMonth += 1;
+                if (state.calViewMonth > 11) {
+                    state.calViewMonth = 0;
+                    state.calViewYear += 1;
+                }
+                renderCalendar();
+            });
+            elCalHour.addEventListener('change', applyPopoverTime);
+            elCalMin.addEventListener('change', applyPopoverTime);
+            elCalAmPm.addEventListener('change', applyPopoverTime);
+
+            elSetNowBtn.addEventListener('click', () => {
+                state.attackDate = new Date();
+                state.calViewYear = state.attackDate.getUTCFullYear();
+                state.calViewMonth = state.attackDate.getUTCMonth();
+                syncHourDropdowns();
+                renderCalendar();
+                calculateAndRender();
+            });
+
+            // Close calendar popover when clicking outside
+            document.addEventListener('click', (e) => {
+                if (!elCalPopover.contains(e.target) && !elPickerTrigger.contains(e.target)) {
+                    elCalPopover.classList.add('hidden');
+                }
+            });
+
+            // Copy to clipboard using execCommand fallback (iFrame safe, no alert())
+            if (elCopyBtn) {
+                elCopyBtn.addEventListener('click', () => {
+                    const text = state.discordPingText || '';
+                    const textarea = document.createElement('textarea');
+                    textarea.value = text;
+                    textarea.style.position = 'fixed';
+                    textarea.style.opacity = '0';
+                    document.body.appendChild(textarea);
+                    textarea.select();
+                    try {
+                        document.execCommand('copy');
+                        if (elCopyToast) {
+                            elCopyToast.classList.remove('hidden');
+                            setTimeout(() => elCopyToast.classList.add('hidden'), 3000);
+                        }
+                    } catch (err) {
+                        console.error('Copy failed', err);
+                    }
+                    document.body.removeChild(textarea);
+                });
+            }
+        }
+
+        // Boot app
+        window.addEventListener('DOMContentLoaded', () => {
+            // Empire theme & Dark/Light mode initialization & persistence
+            const root = document.documentElement;
+            const factionBtns = document.querySelectorAll(".faction-btn");
+            const variantBtns = document.querySelectorAll(".variant-btn");
+
+            const storageGet = (key, fallback) => {
+                try {
+                    return window.localStorage.getItem(key) || fallback;
+                } catch (_) {
+                    return fallback;
+                }
+            };
+            const storageSet = (key, value) => {
+                try {
+                    window.localStorage.setItem(key, value);
+                } catch (_) {
+                    // Ignore storage restrictions in sandboxed iframes
+                }
+            };
+
+            function applyTheme(empire, variant, mode) {
+                const safeMode = mode === "light" ? "light" : "dark";
+                const safeVariant = variant === "secondary" ? "secondary" : "primary";
+                root.dataset.eveEmpire = empire;
+                root.dataset.eveMode = safeMode;
+                root.classList.toggle("dark", safeMode === "dark");
+                if (safeVariant === "secondary") {
+                    root.dataset.eveVariant = "secondary";
+                } else {
+                    delete root.dataset.eveVariant;
+                }
+                storageSet("eve-empire", empire);
+                storageSet("eve-variant", safeVariant);
+                storageSet("eve-mode", safeMode);
+                if (typeof updateButtonStyles === 'function') {
+                    updateButtonStyles();
+                }
+            }
+
+            const savedEmpire = storageGet("eve-empire", "caldari");
+            const savedVariant = storageGet("eve-variant", "primary");
+            const savedMode = storageGet("eve-mode", "dark");
+            applyTheme(savedEmpire, savedVariant, savedMode);
+
+            factionBtns.forEach(btn => {
+                btn.addEventListener("click", () => {
+                    applyTheme(
+                        btn.dataset.faction,
+                        root.dataset.eveVariant === "secondary" ? "secondary" : "primary",
+                        root.dataset.eveMode || "dark"
+                    );
+                });
+            });
+
+            variantBtns.forEach(btn => {
+                btn.addEventListener("click", () => {
+                    applyTheme(
+                        root.dataset.eveEmpire || "caldari",
+                        btn.dataset.variant,
+                        root.dataset.eveMode || "dark"
+                    );
+                });
+            });
+
+            if (elModeDarkBtn) {
+                elModeDarkBtn.addEventListener("click", () => {
+                    applyTheme(root.dataset.eveEmpire || "caldari", root.dataset.eveVariant === "secondary" ? "secondary" : "primary", "dark");
+                });
+            }
+            if (elModeLightBtn) {
+                elModeLightBtn.addEventListener("click", () => {
+                    applyTheme(root.dataset.eveEmpire || "caldari", root.dataset.eveVariant === "secondary" ? "secondary" : "primary", "light");
+                });
+            }
+
+            updateButtonStyles();
+            syncHourDropdowns();
+            renderCalendar();
+            initEvents();
+            startClock();
+            calculateAndRender();
+        });
+    </script>
+</body>
+</html>
